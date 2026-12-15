@@ -166,6 +166,62 @@ namespace AllowEggs.Tests
 		}
 
 		[Fact]
+		public void ClassifyEggDef_AndSettings_FiltersFertilizedAndUnfertilizedSeparately()
+		{
+			var (_, fert, unfert, _, _) = CreateCategoryTree();
+			var fertEgg = new ThingDef { defName = "VAE_WildGooseEggFert", thingCategories = new List<ThingCategoryDef> { fert } };
+			var unfertEgg = new ThingDef { defName = "VAE_WildGooseEggUnfert", thingCategories = new List<ThingCategoryDef> { unfert } };
+
+			EggKind fertKind = AllowEggsMapComponent.ClassifyEggDef(fertEgg, false, fert, unfert);
+			EggKind unfertKind = AllowEggsMapComponent.ClassifyEggDef(unfertEgg, false, fert, unfert);
+			Assert.Equal(EggKind.Fertilized, fertKind);
+			Assert.Equal(EggKind.Unfertilized, unfertKind);
+
+			var onlyUnfert = new AllowEggsModSettings { allow = true, allowFertilized = false, allowUnfertilized = true };
+			Assert.False(AllowEggsMapComponent.IsEggAllowedBySettings(fertKind, onlyUnfert));
+			Assert.True(AllowEggsMapComponent.IsEggAllowedBySettings(unfertKind, onlyUnfert));
+
+			var disabled = new AllowEggsModSettings { allow = false, allowFertilized = true, allowUnfertilized = true };
+			Assert.False(AllowEggsMapComponent.IsEggAllowedBySettings(fertKind, disabled));
+			Assert.False(AllowEggsMapComponent.IsEggAllowedBySettings(unfertKind, disabled));
+
+			onlyUnfert.Reset();
+			Assert.True(onlyUnfert.allow);
+			Assert.True(onlyUnfert.allowFertilized);
+			Assert.True(onlyUnfert.allowUnfertilized);
+		}
+
+		[Fact]
+		public void Settings_RealScribeRoundTrip_PersistsFertilizedAndUnfertilizedFlags()
+		{
+			var dataField = typeof(Prefs).GetField("data", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+			if (dataField != null && dataField.GetValue(null) == null)
+				dataField.SetValue(null, Activator.CreateInstance(dataField.FieldType));
+
+			string tmpFile = Path.Combine(Path.GetTempPath(), $"allow_eggs_settings_{Guid.NewGuid():N}.xml");
+			try
+			{
+				var saved = new AllowEggsModSettings { allow = true, allowFertilized = false, allowUnfertilized = true };
+				Scribe.saver.InitSaving(tmpFile, "ModSettings");
+				saved.ExposeData();
+				Scribe.saver.FinalizeSaving();
+
+				var loaded = new AllowEggsModSettings();
+				Scribe.loader.InitLoading(tmpFile);
+				loaded.ExposeData();
+				Scribe.loader.FinalizeLoading();
+
+				Assert.True(loaded.allow);
+				Assert.False(loaded.allowFertilized);
+				Assert.True(loaded.allowUnfertilized);
+			}
+			finally
+			{
+				if (File.Exists(tmpFile)) File.Delete(tmpFile);
+			}
+		}
+
+		[Fact]
 		public void AdvanceTick_FiresExactlyEveryThresholdTicksAndResets()
 		{
 			int ticks = 0;

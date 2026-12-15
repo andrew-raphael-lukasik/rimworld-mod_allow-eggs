@@ -5,6 +5,13 @@ using RimWorld;
 
 namespace AllowEggs
 {
+	internal enum EggKind
+	{
+		None,
+		Fertilized,
+		Unfertilized
+	}
+
 	public class AllowEggsMapComponent : MapComponent
 	{
 
@@ -12,10 +19,14 @@ namespace AllowEggs
 		int _ticks = 0;
 		/// <remarks> A HashSet to list eggs that were allowed already so we don't do that again. </remarks>
 		HashSet<Thing> _allowedAlready;
+		AllowEggsModSettings _settings;
 
 		public AllowEggsMapComponent ( Map map ) : base(map)
 		{
 			_allowedAlready = new HashSet<Thing>();
+			_settings = LoadedModManager
+				.GetMod<AllowEggsMod>()
+				?.GetSettings<AllowEggsModSettings>() ?? new AllowEggsModSettings();
 		}
 
 		public override void MapComponentTick ()
@@ -34,28 +45,56 @@ namespace AllowEggs
 			return false;
 		}
 
-		internal static bool IsEggDef (
+		internal static EggKind ClassifyEggDef (
 			ThingDef def ,
 			bool hasHatcherComp ,
 			ThingCategoryDef eggsFertilized ,
 			ThingCategoryDef eggsUnfertilized )
 		{
 			if( def == null )
-				return false;
+				return EggKind.None;
 
-			if( (eggsFertilized != null && def.IsWithinCategory(eggsFertilized))
-				|| (eggsUnfertilized != null && def.IsWithinCategory(eggsUnfertilized)) )
-				return true;
+			if( (eggsFertilized != null && def.IsWithinCategory(eggsFertilized)) || hasHatcherComp )
+				return EggKind.Fertilized;
 
-			if( hasHatcherComp )
-				return true;
+			if( eggsUnfertilized != null && def.IsWithinCategory(eggsUnfertilized) )
+				return EggKind.Unfertilized;
 
-			return def.defName != null && def.defName.StartsWith("Egg");
+			if( def.defName != null && def.defName.StartsWith("Egg") )
+			{
+				if( def.defName.EndsWith("Fertilized") )
+					return EggKind.Fertilized;
+				return EggKind.Unfertilized;
+			}
+
+			return EggKind.None;
 		}
 
-		static bool IsEgg ( Thing thing )
+		internal static bool IsEggDef (
+			ThingDef def ,
+			bool hasHatcherComp ,
+			ThingCategoryDef eggsFertilized ,
+			ThingCategoryDef eggsUnfertilized )
 		{
-			return IsEggDef(
+			return ClassifyEggDef(def, hasHatcherComp, eggsFertilized, eggsUnfertilized) != EggKind.None;
+		}
+
+		internal static bool IsEggAllowedBySettings ( EggKind kind , AllowEggsModSettings settings )
+		{
+			if( settings == null || !settings.allow )
+				return false;
+
+			switch( kind )
+			{
+				case EggKind.Fertilized:   return settings.allowFertilized;
+				case EggKind.Unfertilized: return settings.allowUnfertilized;
+				default:                   return false;
+			}
+		}
+
+		static EggKind ClassifyEgg ( Thing thing )
+		{
+			return ClassifyEggDef(
 				def: thing.def ,
 				hasHatcherComp: thing.TryGetComp<CompHatcher>() != null ,
 				eggsFertilized: ThingCategoryDefOf.EggsFertilized ,
@@ -96,6 +135,9 @@ namespace AllowEggs
 
 		void Routine ()
 		{
+			if( !_settings.allow || (!_settings.allowFertilized && !_settings.allowUnfertilized) )
+				return;
+
 			Faction playerFaction = Faction.OfPlayer;
 			var list = map.listerThings.ThingsInGroup( ThingRequestGroup.HaulableEver );
 			ProcessEggs(
@@ -106,7 +148,7 @@ namespace AllowEggs
 					isForbidden: thing.IsForbidden(playerFaction) ,
 					isFogged: thing.Fogged() ,
 					isAlreadyAllowed: _allowedAlready.Contains(thing) ,
-					isEgg: IsEgg(thing)
+					isEgg: IsEggAllowedBySettings(ClassifyEgg(thing), _settings)
 				) ,
 				allowAction: thing => thing.SetForbidden( false , warnOnFail:false )
 			);
