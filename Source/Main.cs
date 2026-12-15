@@ -26,10 +26,26 @@ namespace AllowEggs
 			}
 		}
 
+		static bool IsEgg ( Thing thing )
+		{
+			ThingDef def = thing.def;
+			if( def == null )
+				return false;
+
+			if( def.IsWithinCategory(ThingCategoryDefOf.EggsFertilized)
+				|| def.IsWithinCategory(ThingCategoryDefOf.EggsUnfertilized) )
+				return true;
+
+			if( thing.TryGetComp<CompHatcher>() != null )
+				return true;
+
+			return def.defName != null && def.defName.StartsWith("Egg");
+		}
+
 		void Routine ()
 		{
 			Faction playerFaction = Faction.OfPlayer;
-			var list = map.listerThings.ThingsInGroup( ThingRequestGroup.FoodSource );
+			var list = map.listerThings.ThingsInGroup( ThingRequestGroup.HaulableEver );
 			for( int i=0 ; i<list.Count ; i++ )
 			{
 				Thing thing = list[i];
@@ -37,9 +53,9 @@ namespace AllowEggs
 						thing != null
 					&&	!thing.Destroyed
 					&&	thing.IsForbidden(playerFaction)
-					&&	!_allowedAlready.Contains(thing)
-					&&	thing.def.defName.StartsWith("Egg")
 					&&	!thing.Fogged()
+					&&	!_allowedAlready.Contains(thing)
+					&&	IsEgg(thing)
 				)
 				{
 					_allowedAlready.Add(thing);
