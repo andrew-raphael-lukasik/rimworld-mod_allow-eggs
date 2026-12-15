@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using Verse;
 using RimWorld;
 
@@ -7,7 +8,7 @@ namespace AllowEggs
 	public class AllowEggsMapComponent : MapComponent
 	{
 
-		const int k_ticks_threshold = 3317;
+		internal const int k_ticks_threshold = 3317;
 		int _ticks = 0;
 		/// <remarks> A HashSet to list eggs that were allowed already so we don't do that again. </remarks>
 		HashSet<Thing> _allowedAlready;
@@ -19,49 +20,96 @@ namespace AllowEggs
 
 		public override void MapComponentTick ()
 		{
-			if( ++_ticks >= k_ticks_threshold )
-			{
+			if( AdvanceTick(ref _ticks) )
 				Routine();
-				_ticks = 0;
+		}
+
+		internal static bool AdvanceTick ( ref int ticks )
+		{
+			if( ++ticks >= k_ticks_threshold )
+			{
+				ticks = 0;
+				return true;
 			}
+			return false;
+		}
+
+		internal static bool IsEggDef (
+			ThingDef def ,
+			bool hasHatcherComp ,
+			ThingCategoryDef eggsFertilized ,
+			ThingCategoryDef eggsUnfertilized )
+		{
+			if( def == null )
+				return false;
+
+			if( (eggsFertilized != null && def.IsWithinCategory(eggsFertilized))
+				|| (eggsUnfertilized != null && def.IsWithinCategory(eggsUnfertilized)) )
+				return true;
+
+			if( hasHatcherComp )
+				return true;
+
+			return def.defName != null && def.defName.StartsWith("Egg");
 		}
 
 		static bool IsEgg ( Thing thing )
 		{
-			ThingDef def = thing.def;
-			if( def == null )
-				return false;
+			return IsEggDef(
+				def: thing.def ,
+				hasHatcherComp: thing.TryGetComp<CompHatcher>() != null ,
+				eggsFertilized: ThingCategoryDefOf.EggsFertilized ,
+				eggsUnfertilized: ThingCategoryDefOf.EggsUnfertilized
+			);
+		}
 
-			if( def.IsWithinCategory(ThingCategoryDefOf.EggsFertilized)
-				|| def.IsWithinCategory(ThingCategoryDefOf.EggsUnfertilized) )
-				return true;
+		internal static bool ShouldAllowEgg (
+			bool isDestroyed ,
+			bool isForbidden ,
+			bool isFogged ,
+			bool isAlreadyAllowed ,
+			bool isEgg )
+		{
+			return !isDestroyed
+				&& isForbidden
+				&& !isFogged
+				&& !isAlreadyAllowed
+				&& isEgg;
+		}
 
-			if( thing.TryGetComp<CompHatcher>() != null )
-				return true;
-
-			return def.defName != null && def.defName.StartsWith("Egg");
+		internal static void ProcessEggs<T> (
+			IReadOnlyList<T> items ,
+			HashSet<T> allowedAlready ,
+			Func<T, bool> shouldAllow ,
+			Action<T> allowAction ) where T : class
+		{
+			for( int i=0 ; i<items.Count ; i++ )
+			{
+				T item = items[i];
+				if( item != null && shouldAllow(item) )
+				{
+					allowedAlready.Add(item);
+					allowAction(item);
+				}
+			}
 		}
 
 		void Routine ()
 		{
 			Faction playerFaction = Faction.OfPlayer;
 			var list = map.listerThings.ThingsInGroup( ThingRequestGroup.HaulableEver );
-			for( int i=0 ; i<list.Count ; i++ )
-			{
-				Thing thing = list[i];
-				if(
-						thing != null
-					&&	!thing.Destroyed
-					&&	thing.IsForbidden(playerFaction)
-					&&	!thing.Fogged()
-					&&	!_allowedAlready.Contains(thing)
-					&&	IsEgg(thing)
-				)
-				{
-					_allowedAlready.Add(thing);
-					thing.SetForbidden( false , warnOnFail:false );
-				}
-			}
+			ProcessEggs(
+				items: list ,
+				allowedAlready: _allowedAlready ,
+				shouldAllow: thing => ShouldAllowEgg(
+					isDestroyed: thing.Destroyed ,
+					isForbidden: thing.IsForbidden(playerFaction) ,
+					isFogged: thing.Fogged() ,
+					isAlreadyAllowed: _allowedAlready.Contains(thing) ,
+					isEgg: IsEgg(thing)
+				) ,
+				allowAction: thing => thing.SetForbidden( false , warnOnFail:false )
+			);
 		}
 
 		public override void ExposeData ()
