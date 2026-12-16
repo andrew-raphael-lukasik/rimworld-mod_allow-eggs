@@ -1,0 +1,5 @@
+changelog:
+- 1.7 support
+- fixes: moved scanning back to main thread (thread-safety / Multiplayer)
+- fixes: modded eggs (like Vanilla Expanded) not being detected - checks egg categories and CompHatcher now instead of defName prefix only
+- added mod settings: toggle fertilized / unfertilized eggs separately + reset button
