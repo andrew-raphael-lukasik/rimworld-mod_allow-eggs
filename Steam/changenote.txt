@@ -1,5 +1,4 @@
 changelog:
-- 1.7 support
-- fixes: moved scanning back to main thread (thread-safety / Multiplayer)
-- fixes: modded eggs (like Vanilla Expanded) not being detected - checks egg categories and CompHatcher now instead of defName prefix only
-- added mod settings: toggle fertilized / unfertilized eggs separately + reset button
+- performance: switched from periodic full-map scans to native RimWorld Map.events + cached egg ThingDef lookup (~0 ms in idle ticks)
+- newly laid wild eggs are now allowed within ~0.5s instead of waiting ~55s
+- manual forbidding now persists cleanly across save/load on the first click without Harmony
