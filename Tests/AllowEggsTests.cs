@@ -121,45 +121,66 @@ namespace AllowEggs.Tests
 		}
 
 		[Fact]
-		public void ProcessEggs_PermanentForbidAndFogTransitionWorkflow()
+		public void ProcessPendingEggs_RespectsSpawnDelayPermanentForbidAndUnfog()
 		{
 			var allowedAlready = new HashSet<FakeEgg>();
 			var visibleEgg = new FakeEgg { Forbidden = true, Fogged = false };
 			var foggedEgg = new FakeEgg { Forbidden = true, Fogged = true };
 			var berry = new FakeEgg { Forbidden = true, IsEgg = false };
-			var items = new[] { visibleEgg, foggedEgg, berry };
+
+			var pending = new List<PendingEgg<FakeEgg>>
+			{
+				new PendingEgg<FakeEgg>(visibleEgg, 130),
+				new PendingEgg<FakeEgg>(foggedEgg, 130),
+				new PendingEgg<FakeEgg>(berry, 130)
+			};
+			var pendingSet = new HashSet<FakeEgg> { visibleEgg, foggedEgg, berry };
 
 			int allowCalls = 0;
 			int callerThread = Environment.CurrentManagedThreadId;
 			int actionThread = -1;
 
-			void RunCycle()
-			{
-				AllowEggsMapComponent.ProcessEggs(
-					items: items,
-					allowedAlready: allowedAlready,
-					shouldAllow: e => AllowEggsMapComponent.ShouldAllowEgg(
-						e.Destroyed, e.Forbidden, e.Fogged, allowedAlready.Contains(e), e.IsEgg),
-					allowAction: e => { actionThread = Environment.CurrentManagedThreadId; e.Forbidden = false; allowCalls++; }
-				);
-			}
+			// Before readyTick: nothing processed, nextReadyTick == 130
+			int next = AllowEggsMapComponent.ProcessPendingEggs(
+				pending, pendingSet, allowedAlready, ticksGame: 110,
+				shouldAllow: e => AllowEggsMapComponent.ShouldAllowEgg(
+					e.Destroyed, e.Forbidden, e.Fogged, allowedAlready.Contains(e), e.IsEgg),
+				allowAction: e => { actionThread = Environment.CurrentManagedThreadId; e.Forbidden = false; allowCalls++; });
 
-			// Cycle 1: visibleEgg allowed synchronously; foggedEgg & berry ignored
-			RunCycle();
+			Assert.Equal(130, next);
+			Assert.True(visibleEgg.Forbidden);
+			Assert.Equal(0, allowCalls);
+
+			// At readyTick: visibleEgg allowed synchronously; foggedEgg & berry ignored
+			next = AllowEggsMapComponent.ProcessPendingEggs(
+				pending, pendingSet, allowedAlready, ticksGame: 130,
+				shouldAllow: e => AllowEggsMapComponent.ShouldAllowEgg(
+					e.Destroyed, e.Forbidden, e.Fogged, allowedAlready.Contains(e), e.IsEgg),
+				allowAction: e => { actionThread = Environment.CurrentManagedThreadId; e.Forbidden = false; allowCalls++; });
+
+			Assert.Equal(int.MaxValue, next);
 			Assert.False(visibleEgg.Forbidden);
 			Assert.True(foggedEgg.Forbidden);
 			Assert.True(berry.Forbidden);
 			Assert.Equal(1, allowCalls);
 			Assert.Equal(callerThread, actionThread);
+			Assert.Empty(pending);
 			Assert.Contains(visibleEgg, allowedAlready);
 			Assert.DoesNotContain(foggedEgg, allowedAlready);
 
-			// Player forbids visibleEgg permanently; fog clears on foggedEgg
+			// Player forbids visibleEgg permanently; CellFogChanged re-enqueues foggedEgg once unfogged
 			visibleEgg.Forbidden = true;
 			foggedEgg.Fogged = false;
+			pending.Add(new PendingEgg<FakeEgg>(foggedEgg, 200));
+			pendingSet.Add(foggedEgg);
 
-			// Cycle 2: visibleEgg stays forbidden forever; foggedEgg is now allowed!
-			RunCycle();
+			next = AllowEggsMapComponent.ProcessPendingEggs(
+				pending, pendingSet, allowedAlready, ticksGame: 200,
+				shouldAllow: e => AllowEggsMapComponent.ShouldAllowEgg(
+					e.Destroyed, e.Forbidden, e.Fogged, allowedAlready.Contains(e), e.IsEgg),
+				allowAction: e => { e.Forbidden = false; allowCalls++; });
+
+			Assert.Equal(int.MaxValue, next);
 			Assert.True(visibleEgg.Forbidden);
 			Assert.False(foggedEgg.Forbidden);
 			Assert.Equal(2, allowCalls);
@@ -219,21 +240,6 @@ namespace AllowEggs.Tests
 			{
 				if (File.Exists(tmpFile)) File.Delete(tmpFile);
 			}
-		}
-
-		[Fact]
-		public void AdvanceTick_FiresExactlyEveryThresholdTicksAndResets()
-		{
-			int ticks = 0;
-			int triggers = 0;
-			for (int i = 0; i < AllowEggsMapComponent.k_ticks_threshold * 2; i++)
-			{
-				if (AllowEggsMapComponent.AdvanceTick(ref ticks))
-					triggers++;
-			}
-
-			Assert.Equal(2, triggers);
-			Assert.Equal(0, ticks);
 		}
 
 		// ============================================================
